@@ -21,7 +21,7 @@ wrangler.toml
 # 本地私有资料/文档（不提交 GitHub，仅本机使用）
 doc/
 AGENTS.md
-
+doc/*
 # Windows 本地快捷发布脚本
 cfbbsupdate.bat
 push_git.bat
