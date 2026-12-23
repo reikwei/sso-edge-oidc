@@ -272,6 +272,7 @@ app.post("/account/setup", async (c) => {
         : "用户名已设置，之后可以使用邮箱或用户名 + 密码登录。",
       href: nextValue,
       linkLabel: nextValue === "/" ? "进入首页" : "继续",
+      tone: "success",
     }),
     200,
     NO_STORE,

@@ -38,8 +38,11 @@ import {
   homePage,
   loginPage,
   messagePage,
+  passwordLoginPage,
+  privacyPage,
   registerPage,
   resetPasswordVerifyPage,
+  termsPage,
   verifyPage,
   type LoginProviderLink,
   type TurnstileWidgetOptions,
@@ -124,6 +127,13 @@ function loginRetryHref(next: string, email?: string): string {
   params.set("next", next);
   if (email) params.set("email", email);
   return `/login?${params.toString()}`;
+}
+
+function passwordLoginRetryHref(next: string, identifier?: string): string {
+  const params = new URLSearchParams();
+  params.set("next", next);
+  if (identifier) params.set("identifier", identifier);
+  return `/login/password?${params.toString()}`;
 }
 
 function registerRetryHref(next: string, email?: string): string {
@@ -406,6 +416,24 @@ app.get("/", async (c) => {
   return c.html(homePage({ brand: tenant.brand.name, issuer: tenant.issuer, user }), 200, NO_STORE);
 });
 
+app.get("/terms", (c) => {
+  const tenant = c.get("tenant");
+  return c.html(
+    termsPage({ brand: tenant.brand.name, issuer: tenant.issuer }),
+    200,
+    NO_STORE,
+  );
+});
+
+app.get("/privacy", (c) => {
+  const tenant = c.get("tenant");
+  return c.html(
+    privacyPage({ brand: tenant.brand.name, issuer: tenant.issuer }),
+    200,
+    NO_STORE,
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Login page: email/username + password, email OTP, social shortcuts
 // ---------------------------------------------------------------------------
@@ -433,6 +461,26 @@ app.get("/login", async (c) => {
   );
 });
 
+app.get("/login/password", async (c) => {
+  const tenant = c.get("tenant");
+  const next = safeNext(c.req.query("next"));
+  const user = await getSessionUser(c, tenant.db);
+  if (user) return noStoreRedirect(c, next);
+  const identifier = (c.req.query("identifier") ?? "").trim().slice(0, 256);
+  const misconfigured = turnstileMisconfigured(c.env);
+  return c.html(
+    passwordLoginPage({
+      brand: tenant.brand.name,
+      next,
+      identifier: identifier || undefined,
+      turnstile: turnstileWidgetFor(c, passwordLoginRetryHref(next, identifier || undefined)),
+      error: misconfigured ? TURNSTILE_UNAVAILABLE_MESSAGE : undefined,
+    }),
+    misconfigured ? 503 : 200,
+    NO_STORE,
+  );
+});
+
 app.post("/auth/password/login", sameOriginCsrf(), async (c) => {
   const tenant = c.get("tenant");
   const brand = tenant.brand.name;
@@ -447,13 +495,12 @@ app.post("/auth/password/login", sameOriginCsrf(), async (c) => {
 
   const renderError = (message: string, status: 400 | 503 = 400): Response =>
     c.html(
-      loginPage({
+      passwordLoginPage({
         brand,
         next,
         identifier: rawIdentifier,
         error: message,
-        providers: providerLinks(c, next),
-        turnstile: turnstileWidgetFor(c, loginRetryHref(next, rawIdentifier || undefined)),
+        turnstile: turnstileWidgetFor(c, passwordLoginRetryHref(next, rawIdentifier || undefined)),
       }),
       status,
       NO_STORE,

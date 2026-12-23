@@ -929,17 +929,18 @@ const logoutHandler: Handler<AppEnv> = async (c) => {
     }
   }
 
-  return c.html(
-    messagePage({
-      brand: tenant.brand.name,
-      title: "Signed out",
-      message: "You have been signed out of this identity provider.",
-      href: "/",
-      linkLabel: "Back to home",
-    }),
-    200,
-    NO_STORE,
-  );
+    return c.html(
+      messagePage({
+        brand: tenant.brand.name,
+        title: "已退出登录",
+        message: "你已安全退出当前账号。",
+        href: "/",
+        linkLabel: "返回首页",
+        tone: "success",
+      }),
+      200,
+      NO_STORE,
+    );
 };
 
 // GET stays for OIDC RP-Initiated Logout (RPs redirect the browser here).
