@@ -12,7 +12,7 @@ export interface OtpEmailInput {
   expiresMinutes?: number;
   issuer?: string;
   /** Optional purpose controls the subject/copy; omitted keeps the legacy English template. */
-  purpose?: "login" | "register" | "reset";
+  purpose?: "login" | "register" | "reset" | "bind";
 }
 
 /** Collapses whitespace so user-controlled values cannot inject mail headers. */
@@ -60,7 +60,15 @@ export function renderOtpEmail(input: OtpEmailInput): RenderedEmail {
   const minutes = input.expiresMinutes ?? 10;
   const purpose = input.purpose;
   const actionLabel =
-    purpose === "reset" ? "重置密码" : purpose === "register" ? "注册" : purpose === "login" ? "登录" : "";
+    purpose === "reset"
+      ? "重置密码"
+      : purpose === "register"
+        ? "注册"
+        : purpose === "bind"
+          ? "绑定邮箱"
+          : purpose === "login"
+            ? "登录"
+            : "";
   const subject = purpose ? `${brand} ${actionLabel}验证码` : `${brand} verification code`;
   const text = purpose
     ? `您的 ${brand} ${actionLabel}验证码是 ${input.code}，${minutes} 分钟内有效。如非本人操作，请忽略此邮件。verification code is ${input.code}`

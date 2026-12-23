@@ -36,15 +36,24 @@ export function githubConfig(env: Env): GithubConfig | null {
 }
 
 export interface TelegramConfig {
+  /** Telegram OIDC client id (BotFather Login Widget; defaults to the bot id prefix). */
+  clientId: string;
+  /** Telegram OIDC client secret (BotFather Login Widget; falls back to the bot token). */
+  clientSecret: string;
+  /** Bot token used for legacy Mini App initData HMAC verification. */
   botToken: string;
+  /** Bot id parsed from the bot token (numeric string). */
   botId: string;
 }
 
 export function telegramConfig(env: Env): TelegramConfig | null {
   const botToken = env.TELEGRAM_BOT_TOKEN?.trim() ?? "";
   const separator = botToken.indexOf(":");
-  if (!botToken || separator <= 0) return null;
-  return { botToken, botId: botToken.slice(0, separator) };
+  const botId = separator > 0 ? botToken.slice(0, separator) : "";
+  const clientId = env.TELEGRAM_CLIENT_ID?.trim() || botId;
+  const clientSecret = env.TELEGRAM_CLIENT_SECRET?.trim() || botToken;
+  if (!clientId || !clientSecret) return null;
+  return { clientId, clientSecret, botToken, botId };
 }
 
 /** Providers that are fully configured and should be shown on the login page. */

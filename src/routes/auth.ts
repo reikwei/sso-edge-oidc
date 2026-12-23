@@ -6,6 +6,7 @@ import {
   hmacSha256Hex,
   hashPassword,
   newOtpCode,
+  newToken,
   sha256Bytes,
   timingSafeEqual,
   verifyPassword,
@@ -22,7 +23,7 @@ import { renderOtpEmail } from "../core/email-templates";
 import { NO_STORE_HEADERS, noStoreRedirect } from "../core/http";
 import { logEvent, maskEmail } from "../core/log";
 import { clientIp, consumeRateLimit, type RateLimitRule } from "../core/ratelimit";
-import { createSession, getSessionUser, revokeUserSessions } from "../core/session";
+import { createSession, getSession, getSessionUser, revokeUserSessions } from "../core/session";
 import {
   turnstileConfig,
   turnstileEnabled,
@@ -34,6 +35,8 @@ import { sendMail } from "../providers/mail";
 import { socialProviders } from "../providers/social/config";
 import { emitWebhook } from "../core/webhook";
 import {
+  bindEmailPage,
+  bindEmailVerifyPage,
   forgotPasswordPage,
   homePage,
   loginPage,
@@ -75,7 +78,7 @@ const DUMMY_PASSWORD_HASH =
 
 const NO_STORE = NO_STORE_HEADERS;
 
-type OtpPurpose = "login" | "reset";
+type OtpPurpose = "login" | "reset" | "bind_email";
 
 /**
  * Peppers the 6-digit OTP hash with a key derived from the signing key, so a
@@ -165,6 +168,28 @@ function resetVerifyRetryHref(email: string, next: string): string {
   return `/forgot-password/verify?${params.toString()}`;
 }
 
+function bindEmailRetryHref(next: string, email?: string): string {
+  const params = new URLSearchParams();
+  params.set("next", next);
+  if (email) params.set("email", email);
+  return `/account/email?${params.toString()}`;
+}
+
+function bindEmailVerifyUrl(email: string, next: string, notice?: string): string {
+  const params = new URLSearchParams();
+  params.set("email", email);
+  params.set("next", next);
+  if (notice) params.set("notice", notice);
+  return `/account/email/verify?${params.toString()}`;
+}
+
+function bindEmailVerifyRetryHref(email: string, next: string): string {
+  const params = new URLSearchParams();
+  params.set("email", email);
+  params.set("next", next);
+  return `/account/email/verify?${params.toString()}`;
+}
+
 function verifyRetryHref(email: string, next: string, mode?: "login" | "register"): string {
   const params = new URLSearchParams();
   params.set("email", email);
@@ -251,7 +276,7 @@ async function issueOtpCode(
   tenant: TenantContext,
   email: string,
   purpose: OtpPurpose,
-  emailPurpose: "login" | "register" | "reset" = purpose === "reset" ? "reset" : "login",
+  emailPurpose: "login" | "register" | "reset" | "bind" = purpose === "reset" ? "reset" : "login",
 ): Promise<"ok" | "cooldown" | "mail_failed"> {
   const now = nowSeconds();
   const existing = await tenant.db
@@ -1029,6 +1054,240 @@ app.post("/auth/password/reset/verify", sameOriginCsrf(), async (c) => {
     return noStoreRedirect(c, `/account/setup?${params.toString()}`);
   }
   return noStoreRedirect(c, next);
+});
+
+// ---------------------------------------------------------------------------
+// Bind a recovery email to the signed-in account (for Telegram/social users)
+// ---------------------------------------------------------------------------
+
+async function emailOwnedByAnotherUser(
+  db: D1Database,
+  email: string,
+  currentUserId: string,
+): Promise<boolean> {
+  const owner = await db
+    .prepare("SELECT id FROM users WHERE email = ? AND id != ?")
+    .bind(email, currentUserId)
+    .first<{ id: string }>();
+  if (owner) return true;
+  const identityOwner = await db
+    .prepare(
+      "SELECT user_id FROM identities WHERE provider = 'email' AND provider_user_id = ? AND user_id != ?",
+    )
+    .bind(email, currentUserId)
+    .first<{ user_id: string }>();
+  return Boolean(identityOwner);
+}
+
+app.get("/account/email", async (c) => {
+  const tenant = c.get("tenant");
+  const session = await getSession(c, tenant.db);
+  if (!session) {
+    return noStoreRedirect(c, `/login?next=${encodeURIComponent("/account/email")}`);
+  }
+  if (session.user.email) return noStoreRedirect(c, "/account");
+  const email = normalizeEmail(c.req.query("email") ?? "");
+  const next = safeNext(c.req.query("next"));
+  const misconfigured = turnstileMisconfigured(c.env);
+  return c.html(
+    bindEmailPage({
+      brand: tenant.brand.name,
+      next,
+      email: email || undefined,
+      turnstile: turnstileWidgetFor(c, bindEmailRetryHref(next, email || undefined)),
+      error: misconfigured ? TURNSTILE_UNAVAILABLE_MESSAGE : undefined,
+    }),
+    misconfigured ? 503 : 200,
+    NO_STORE,
+  );
+});
+
+app.post("/account/email/request", sameOriginCsrf(), async (c) => {
+  const tenant = c.get("tenant");
+  const brand = tenant.brand.name;
+  const session = await getSession(c, tenant.db);
+  if (!session) return noStoreRedirect(c, `/login?next=${encodeURIComponent("/account/email")}`);
+  if (session.user.email) return noStoreRedirect(c, "/account");
+  const body = await c.req.parseBody();
+  const email = normalizeEmail(field(body, "email"));
+  const next = safeNext(field(body, "next"));
+  const turnstileToken = field(body, "cf-turnstile-response");
+
+  const renderError = (message: string, status: 400 | 503 = 400): Response =>
+    c.html(
+      bindEmailPage({
+        brand,
+        next,
+        email,
+        error: message,
+        turnstile: turnstileWidgetFor(c, bindEmailRetryHref(next, email || undefined)),
+      }),
+      status,
+      NO_STORE,
+    );
+
+  if (!isValidEmail(email)) return renderError("请输入有效的邮箱地址。");
+  if (await emailOwnedByAnotherUser(tenant.db, email, session.user.id)) {
+    return renderError("该邮箱已被其他账号使用。");
+  }
+  const gate = await checkTurnstile(c, turnstileToken);
+  if (!gate.ok) {
+    return renderError(
+      gate.unavailable ? TURNSTILE_UNAVAILABLE_MESSAGE : TURNSTILE_FAILED_MESSAGE,
+      gate.unavailable ? 503 : 400,
+    );
+  }
+  const now = nowSeconds();
+  const ip = clientIp(c);
+  if (ip) {
+    const ipLimit = await consumeRateLimit(tenant.db, `bind:req:ip:${ip}`, OTP_REQUEST_IP_RULE, now);
+    if (!ipLimit.allowed) return tooManyRequests(c, brand, ipLimit.retryAfterSeconds);
+  }
+  const emailLimit = await consumeRateLimit(
+    tenant.db,
+    `bind:req:email:${email}`,
+    OTP_REQUEST_EMAIL_RULE,
+    now,
+  );
+  if (!emailLimit.allowed) return tooManyRequests(c, brand, emailLimit.retryAfterSeconds);
+
+  const outcome = await issueOtpCode(c, tenant, email, "bind_email", "bind");
+  if (outcome === "cooldown") {
+    return noStoreRedirect(c, bindEmailVerifyUrl(email, next, "cooldown"));
+  }
+  if (outcome === "mail_failed") {
+    return c.html(
+      messagePage({
+        brand,
+        title: "验证码发送失败",
+        message: "暂时无法发送验证码邮件，请稍后再试。",
+      }),
+      502,
+      NO_STORE,
+    );
+  }
+  await writeAudit(tenant.db, {
+    actorUserId: session.user.id,
+    action: "login_code_requested",
+    target: maskEmail(email),
+    ip: clientIp(c) || null,
+    meta: { provider: "email", purpose: "bind_email" },
+  });
+  return noStoreRedirect(c, bindEmailVerifyUrl(email, next, "sent"));
+});
+
+app.get("/account/email/verify", async (c) => {
+  const tenant = c.get("tenant");
+  const session = await getSession(c, tenant.db);
+  if (!session) {
+    return noStoreRedirect(c, `/login?next=${encodeURIComponent("/account/email")}`);
+  }
+  if (session.user.email) return noStoreRedirect(c, "/account");
+  const email = normalizeEmail(c.req.query("email") ?? "");
+  const next = safeNext(c.req.query("next"));
+  const noticeParam = c.req.query("notice");
+  const notice = noticeParam === "sent" || noticeParam === "cooldown" ? noticeParam : undefined;
+  const misconfigured = turnstileMisconfigured(c.env);
+  return c.html(
+    bindEmailVerifyPage({
+      brand: tenant.brand.name,
+      email,
+      next,
+      notice,
+      turnstile: turnstileWidgetFor(c, bindEmailVerifyRetryHref(email, next)),
+      error: misconfigured ? TURNSTILE_UNAVAILABLE_MESSAGE : undefined,
+    }),
+    misconfigured ? 503 : 200,
+    NO_STORE,
+  );
+});
+
+app.post("/account/email/verify", sameOriginCsrf(), async (c) => {
+  const tenant = c.get("tenant");
+  const brand = tenant.brand.name;
+  const session = await getSession(c, tenant.db);
+  if (!session) return noStoreRedirect(c, `/login?next=${encodeURIComponent("/account/email")}`);
+  if (session.user.email) return noStoreRedirect(c, "/account");
+  const body = await c.req.parseBody();
+  const email = normalizeEmail(field(body, "email"));
+  const next = safeNext(field(body, "next"));
+  const code = field(body, "code").replace(/\s+/g, "");
+  const turnstileToken = field(body, "cf-turnstile-response");
+
+  const renderError = (message: string, status: 400 | 409 | 503 = 400): Response =>
+    c.html(
+      bindEmailVerifyPage({
+        brand,
+        email,
+        next,
+        error: message,
+        turnstile: turnstileWidgetFor(c, bindEmailVerifyRetryHref(email, next)),
+      }),
+      status,
+      NO_STORE,
+    );
+
+  if (!isValidEmail(email)) return renderError("请输入有效的邮箱地址。");
+  if (await emailOwnedByAnotherUser(tenant.db, email, session.user.id)) {
+    return renderError("该邮箱已被其他账号使用。");
+  }
+  const gate = await checkTurnstile(c, turnstileToken);
+  if (!gate.ok) {
+    return renderError(
+      gate.unavailable ? TURNSTILE_UNAVAILABLE_MESSAGE : TURNSTILE_FAILED_MESSAGE,
+      gate.unavailable ? 503 : 400,
+    );
+  }
+  const result = await consumeOtpCode(c, tenant, email, code, "bind_email", {
+    ip: "bind:verify:ip",
+    email: "bind:verify:email",
+  });
+  if (!result.ok) {
+    if (result.kind === "rate_limited") return tooManyRequests(c, brand, result.retryAfterSeconds);
+    await auditLoginFailure(c, tenant.db, email, result.reason, "bind_email");
+    return renderError(INVALID_OTP_MESSAGE, 400);
+  }
+
+  const now = nowSeconds();
+  try {
+    const results = await tenant.db.batch([
+      tenant.db
+        .prepare(
+          "UPDATE users SET email = ?, email_verified = 1 WHERE id = ? AND email IS NULL",
+        )
+        .bind(email, session.user.id),
+      tenant.db
+        .prepare(
+          "INSERT OR IGNORE INTO identities (id, user_id, provider, provider_user_id, created_at) VALUES (?, ?, 'email', ?, ?)",
+        )
+        .bind(newToken(16), session.user.id, email, now),
+    ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1) {
+      const fresh = await tenant.db
+        .prepare("SELECT email FROM users WHERE id = ?")
+        .bind(session.user.id)
+        .first<{ email: string | null }>();
+      if (fresh?.email !== email) return renderError("该邮箱已被其他账号使用。", 409);
+    }
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      /UNIQUE constraint failed/i.test(error.message)
+    ) {
+      return renderError("该邮箱已被其他账号使用。", 409);
+    }
+    throw error;
+  }
+
+  logEvent("info", "email_bound", { user_id: session.user.id, email: maskEmail(email) });
+  await writeAudit(tenant.db, {
+    actorUserId: session.user.id,
+    action: "email_bound",
+    target: maskEmail(email),
+    ip: clientIp(c) || null,
+    meta: { provider: "email" },
+  });
+  return noStoreRedirect(c, "/account?notice=email_bound");
 });
 
 export default app;

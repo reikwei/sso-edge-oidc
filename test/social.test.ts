@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { googleProfileFromClaims } from "../src/providers/social/google";
 import { githubAuthorizeUrl, pickGithubEmail } from "../src/providers/social/github";
 import {
+  telegramAuthorizeUrl,
   telegramDataCheckString,
+  telegramProfileFromClaims,
   verifyTelegramInitData,
   verifyTelegramLogin,
 } from "../src/providers/social/telegram";
@@ -60,6 +62,54 @@ describe("Telegram login verification", () => {
     const missingHash = validLoginParams();
     missingHash.delete("hash");
     expect(await verifyTelegramLogin(missingHash, BOT_TOKEN, NOW)).toBeNull();
+  });
+
+  it("builds the Telegram OIDC authorize URL with state and PKCE S256", () => {
+    const url = new URL(
+      telegramAuthorizeUrl(
+        { clientId: "9276965809", clientSecret: "secret", botToken: "", botId: "9276965809" },
+        {
+          origin: "https://sso.example.com",
+          redirectUri: "https://sso.example.com/auth/telegram/callback",
+          state: "state123",
+          codeChallenge: "challenge123",
+        },
+      ),
+    );
+    expect(`${url.origin}${url.pathname}`).toBe("https://oauth.telegram.org/auth");
+    expect(url.searchParams.get("client_id")).toBe("9276965809");
+    expect(url.searchParams.get("origin")).toBe("https://sso.example.com");
+    expect(url.searchParams.get("redirect_uri")).toBe(
+      "https://sso.example.com/auth/telegram/callback",
+    );
+    expect(url.searchParams.get("response_type")).toBe("code");
+    expect(url.searchParams.get("scope")).toBe("openid profile");
+    expect(url.searchParams.get("state")).toBe("state123");
+    expect(url.searchParams.get("code_challenge")).toBe("challenge123");
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+  });
+
+  it("extracts Telegram OIDC id_token claims and rejects wrong issuer/audience", () => {
+    const claims: Record<string, unknown> = {
+      iss: "https://oauth.telegram.org",
+      aud: "9276965809",
+      sub: "sub-1",
+      id: 123456789,
+      name: "Telegram User",
+      preferred_username: "tguser",
+      picture: "https://cdn4.telesco.pe/file/x.jpg",
+    };
+    expect(telegramProfileFromClaims(claims, { clientId: "9276965809" })).toEqual({
+      providerUserId: "123456789",
+      name: "Telegram User",
+      picture: "https://cdn4.telesco.pe/file/x.jpg",
+    });
+    expect(
+      telegramProfileFromClaims({ ...claims, aud: 9276965809 }, { clientId: "9276965809" }),
+    ).not.toBeNull();
+    expect(telegramProfileFromClaims({ ...claims, iss: "https://evil.example" }, { clientId: "9276965809" })).toBeNull();
+    expect(telegramProfileFromClaims({ ...claims, aud: "other" }, { clientId: "9276965809" })).toBeNull();
+    expect(telegramProfileFromClaims({ ...claims, id: undefined, sub: undefined }, { clientId: "9276965809" })).toBeNull();
   });
 
   it("verifies Mini App initData (WebAppData key) and extracts the user", async () => {

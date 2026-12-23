@@ -8,18 +8,19 @@ import {
   isValidUsername,
   normalizeUsername,
 } from "../core/credentials";
-import { hashPassword } from "../core/crypto";
+import { hashPassword, verifyPassword } from "../core/crypto";
 import { sameOriginCsrf } from "../core/csrf";
 import { NO_STORE_HEADERS, noStoreRedirect } from "../core/http";
 import { hasUsableLoginMethodAfterUnlink } from "../core/identity";
 import { logEvent } from "../core/log";
-import { clientIp } from "../core/ratelimit";
-import { getSession } from "../core/session";
+import { clientIp, consumeRateLimit, type RateLimitRule } from "../core/ratelimit";
+import { createSession, getSession, revokeUserSessions } from "../core/session";
 import { nowSeconds, safeNext } from "../core/util";
 import { githubConfig, googleConfig, telegramConfig } from "../providers/social/config";
 import {
   accountPage,
   messagePage,
+  passwordChangePage,
   setupCredentialsPage,
   type AccountProviderLink,
 } from "../views/pages";
@@ -47,6 +48,16 @@ const SETUP_NOTICES: Record<string, string> = {
   social: "快捷登录成功。请设置用户名和密码，之后也可以使用邮箱或用户名 + 密码登录。",
   password_reset: "密码已修改并已自动登录。请设置用户名，之后可以使用邮箱或用户名 + 密码登录。",
 };
+
+const NOTICES_EXTRA: Record<string, string> = {
+  password_changed: "密码已修改，其他设备已退出登录。",
+  email_bound: "邮箱已绑定，可用于找回密码和邮箱验证码登录。",
+};
+const ALL_NOTICES: Record<string, string> = { ...NOTICES, ...NOTICES_EXTRA };
+const PASSWORD_CHANGE_RULE: RateLimitRule = { limit: 10, windowSeconds: 900 };
+// Accounts without an email address can reset a forgotten password after a
+// fresh Telegram/social login (no email OTP is possible for them).
+const PASSWORD_CHANGE_FRESH_SESSION_SECONDS = 600;
 
 // CSRF guard for the account/setup/unlink POSTs (GET page requests are unaffected).
 app.use("/account/*", sameOriginCsrf());
@@ -87,6 +98,111 @@ function setupErrorPage(
     NO_STORE,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Change password for the signed-in user (works without an email address)
+// ---------------------------------------------------------------------------
+
+app.get("/account/password", async (c) => {
+  const tenant = c.get("tenant");
+  const session = await getSession(c, tenant.db);
+  if (!session) return loginRedirect(c);
+  const next = safeNext(c.req.query("next"));
+  if (!session.user.password_hash) return noStoreRedirect(c, `/account/setup?next=${encodeURIComponent(next)}`);
+  return c.html(
+    passwordChangePage({
+      brand: tenant.brand.name,
+      next,
+      requireCurrentPassword: Boolean(session.user.email),
+    }),
+    200,
+    NO_STORE,
+  );
+});
+
+app.post("/account/password", async (c) => {
+  const tenant = c.get("tenant");
+  const session = await getSession(c, tenant.db);
+  if (!session) return loginRedirect(c);
+  const brand = tenant.brand.name;
+  const body = await c.req.parseBody();
+  const next = safeNext(fieldValue(body, "next"));
+  const currentPassword = fieldValue(body, "current_password");
+  const password = fieldValue(body, "password");
+  const confirmPassword = fieldValue(body, "confirm_password");
+  const requireCurrentPassword = Boolean(session.user.email);
+
+  const renderError = (message: string, status: 400 | 429 = 400): Response =>
+    c.html(
+      passwordChangePage({ brand, next, requireCurrentPassword, error: message }),
+      status,
+      NO_STORE,
+    );
+
+  if (!session.user.password_hash) {
+    return noStoreRedirect(c, `/account/setup?next=${encodeURIComponent(next)}`);
+  }
+
+  const now = nowSeconds();
+  const limit = await consumeRateLimit(
+    tenant.db,
+    `password:change:user:${session.user.id}`,
+    PASSWORD_CHANGE_RULE,
+    now,
+  );
+  if (!limit.allowed) {
+    return renderError("请求过于频繁，请稍后再试。", 429);
+  }
+
+  if (requireCurrentPassword) {
+    if (!isValidPassword(password)) {
+      return renderError("密码长度需为 8-128 位。");
+    }
+    if (password !== confirmPassword) {
+      return renderError("两次输入的密码不一致。");
+    }
+    if (!currentPassword || !(await verifyPassword(currentPassword, session.user.password_hash))) {
+      await writeAudit(tenant.db, {
+        actorUserId: session.user.id,
+        action: "login_failed",
+        target: `user:${session.user.id}`,
+        ip: clientIp(c) || null,
+        meta: { provider: "password_change", reason: "bad_current_password" },
+      });
+      return renderError("当前密码不正确。");
+    }
+  } else {
+    if (now - session.createdAt > PASSWORD_CHANGE_FRESH_SESSION_SECONDS) {
+      return renderError("登录会话时间较长，请退出后使用 Telegram 或快捷方式重新登录，再设置新密码。");
+    }
+    if (!isValidPassword(password)) {
+      return renderError("密码长度需为 8-128 位。");
+    }
+    if (password !== confirmPassword) {
+      return renderError("两次输入的密码不一致。");
+    }
+  }
+
+  const passwordHash = await hashPassword(password);
+  await tenant.db
+    .prepare("UPDATE users SET password_hash = ?, password_updated_at = ? WHERE id = ?")
+    .bind(passwordHash, now, session.user.id)
+    .run();
+
+  // Keep this browser signed in with a brand-new session; all other sessions
+  // and refresh tokens are revoked.
+  await revokeUserSessions(tenant.db, session.user.id);
+  await createSession(c, tenant.db, session.user.id);
+  logEvent("info", "password_changed", { user_id: session.user.id });
+  await writeAudit(tenant.db, {
+    actorUserId: session.user.id,
+    action: "password_changed",
+    target: `user:${session.user.id}`,
+    ip: clientIp(c) || null,
+    meta: { provider: "password" },
+  });
+  return noStoreRedirect(c, `/account?notice=password_changed`);
+});
 
 // ---------------------------------------------------------------------------
 // Password credential setup (after registration / social login / reset)
@@ -326,7 +442,7 @@ app.get("/account", async (c) => {
         createdAt: identity.created_at,
       })),
       linkable: linkableProviders(c, identities),
-      notice: NOTICES[noticeCode],
+      notice: ALL_NOTICES[noticeCode],
       error: ERRORS[errorCode],
     }),
     200,

@@ -23,6 +23,9 @@ export interface Env {
   GITHUB_CLIENT_SECRET?: string;
   /** Social login: Telegram bot token (`<bot_id>:<secret>`), also used for Mini App initData. */
   TELEGRAM_BOT_TOKEN?: string;
+  /** Telegram OIDC client id/secret from BotFather Login Widget (falls back to bot token/id). */
+  TELEGRAM_CLIENT_ID?: string;
+  TELEGRAM_CLIENT_SECRET?: string;
   /** HMAC-SHA256 secret for signing webhook deliveries (`t=<ts>,v1=<hex>`). */
   WEBHOOK_SIGNING_SECRET?: string;
   /** Human verification switch: "true"/"1"/"yes"/"on" enables Cloudflare Turnstile. */

@@ -397,6 +397,8 @@ export function adminAuditPage(options: AdminAuditOptions): string {
             <option value="login_failed"></option>
             <option value="login_code_requested"></option>
             <option value="password_reset"></option>
+            <option value="password_changed"></option>
+            <option value="email_bound"></option>
             <option value="credentials_set"></option>
             <option value="logout"></option>
             <option value="authorization_code_replay"></option>

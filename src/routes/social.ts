@@ -30,7 +30,12 @@ import {
   googleAuthorizeUrl,
   verifyGoogleIdToken,
 } from "../providers/social/google";
-import { verifyTelegramInitData, verifyTelegramLogin } from "../providers/social/telegram";
+import {
+  exchangeTelegramCode,
+  telegramAuthorizeUrl,
+  verifyTelegramIdToken,
+  verifyTelegramInitData,
+} from "../providers/social/telegram";
 import { emitWebhook } from "../core/webhook";
 import { miniappConfirmPage, messagePage } from "../views/pages";
 
@@ -276,23 +281,23 @@ app.get("/account/linked/:provider/start", async (c) => {
     const config = telegramConfig(c.env);
     if (!config) return accountActionFailed(c, "Telegram sign-in is not configured on this identity provider.");
     const state = newToken(24);
+    const codeVerifier = newToken(32);
+    const codeChallenge = await pkceChallenge(codeVerifier);
     writeStateCookie(c, {
       state,
       provider: "telegram",
       next: "/account",
       nonce: "",
-      verifier: "",
+      verifier: codeVerifier,
       createdAt: nowSeconds(),
       mode: "bind",
       userId: session.user.id,
     });
-    const issuer = tenant.issuer;
-    const url = new URL("https://oauth.telegram.org/auth");
-    url.searchParams.set("bot_id", config.botId);
-    url.searchParams.set("origin", issuer);
-    url.searchParams.set("request_access", "write");
-    url.searchParams.set("return_to", `${issuer}/auth/telegram/callback`);
-    return noStoreRedirect(c, url.toString());
+    const redirectUri = `${tenant.issuer}/auth/telegram/callback`;
+    return noStoreRedirect(
+      c,
+      telegramAuthorizeUrl(config, { origin: tenant.issuer, redirectUri, state, codeChallenge }),
+    );
   }
 
   return accountActionFailed(c, "Unsupported sign-in provider.", 404);
@@ -572,28 +577,29 @@ app.get("/auth/github/callback", async (c) => {
 // Telegram: redirect login (oauth.telegram.org) and Mini App initData
 // ---------------------------------------------------------------------------
 
-app.get("/auth/telegram/start", (c) => {
+app.get("/auth/telegram/start", async (c) => {
   const config = telegramConfig(c.env);
   if (!config) {
     return signInFailed(c, "Telegram sign-in is not configured on this identity provider.");
   }
   const state = newToken(24);
+  const codeVerifier = newToken(32);
+  const codeChallenge = await pkceChallenge(codeVerifier);
   const next = safeNext(c.req.query("next"));
   writeStateCookie(c, {
     state,
     provider: "telegram",
     next,
     nonce: "",
-    verifier: "",
+    verifier: codeVerifier,
     createdAt: nowSeconds(),
   });
   const issuer = c.get("tenant").issuer;
-  const url = new URL("https://oauth.telegram.org/auth");
-  url.searchParams.set("bot_id", config.botId);
-  url.searchParams.set("origin", issuer);
-  url.searchParams.set("request_access", "write");
-  url.searchParams.set("return_to", `${issuer}/auth/telegram/callback`);
-  return noStoreRedirect(c, url.toString());
+  const redirectUri = `${issuer}/auth/telegram/callback`;
+  return noStoreRedirect(
+    c,
+    telegramAuthorizeUrl(config, { origin: issuer, redirectUri, state, codeChallenge }),
+  );
 });
 
 app.get("/auth/telegram/callback", async (c) => {
@@ -604,9 +610,6 @@ app.get("/auth/telegram/callback", async (c) => {
   const tenant = c.get("tenant");
   const saved = readStateCookie(c);
   clearStateCookie(c);
-  // Telegram's redirect flow does not echo `state`; the HttpOnly cookie bound
-  // to this browser (plus the HMAC and fresh `auth_date` below) prevents
-  // cross-browser login CSRF.
   if (
     !saved ||
     saved.provider !== "telegram" ||
@@ -615,9 +618,41 @@ app.get("/auth/telegram/callback", async (c) => {
     logEvent("warn", "social_state_rejected", { provider: "telegram" });
     return signInFailed(c, "The sign-in request expired or could not be verified. Please try again.");
   }
-  const profile = await verifyTelegramLogin(new URL(c.req.url).searchParams, config.botToken);
+  const callbackParams = new URL(c.req.url).searchParams;
+  const returnedState = callbackParams.get("state") ?? "";
+  const code = callbackParams.get("code") ?? "";
+  const providerError = callbackParams.get("error") ?? "";
+  if (
+    providerError ||
+    !code ||
+    !returnedState ||
+    !saved.verifier ||
+    !timingSafeEqual(saved.state, returnedState)
+  ) {
+    logEvent("warn", "social_identity_rejected", {
+      provider: "telegram",
+      reason: providerError ? "provider_error" : !code ? "missing_code" : "state",
+    });
+    return signInFailed(c, "Telegram returned an identity that could not be verified.");
+  }
+  let profile: Awaited<ReturnType<typeof verifyTelegramIdToken>> = null;
+  try {
+    const idToken = await exchangeTelegramCode(config, {
+      code,
+      redirectUri: `${tenant.issuer}/auth/telegram/callback`,
+      codeVerifier: saved.verifier,
+    });
+    profile = await verifyTelegramIdToken(idToken, { clientId: config.clientId });
+  } catch (error) {
+    logEvent("warn", "social_identity_rejected", {
+      provider: "telegram",
+      reason: "token_exchange",
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return signInFailed(c, "Telegram sign-in failed. Please try again.");
+  }
   if (!profile) {
-    logEvent("warn", "social_identity_rejected", { provider: "telegram", reason: "hmac" });
+    logEvent("warn", "social_identity_rejected", { provider: "telegram", reason: "id_token" });
     return signInFailed(c, "Telegram returned an identity that could not be verified.");
   }
   const identity: ExternalIdentity = {
@@ -638,7 +673,7 @@ app.get("/auth/telegram/callback", async (c) => {
 // form. The POST then checks that cookie (CSRF) and re-verifies the HMAC.
 app.get("/auth/telegram/miniapp/start", async (c) => {
   const config = telegramConfig(c.env);
-  if (!config) {
+  if (!config || !config.botToken) {
     return signInFailed(c, "Telegram sign-in is not configured on this identity provider.");
   }
   const tenant = c.get("tenant");
@@ -695,7 +730,7 @@ app.get("/auth/telegram/miniapp/start", async (c) => {
 
 app.post("/auth/telegram/miniapp", sameOriginCsrf(), async (c) => {
   const config = telegramConfig(c.env);
-  if (!config) {
+  if (!config || !config.botToken) {
     return signInFailed(c, "Telegram sign-in is not configured on this identity provider.");
   }
   const tenant = c.get("tenant");

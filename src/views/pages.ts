@@ -578,6 +578,105 @@ export function miniappConfirmPage(options: MiniappConfirmPageOptions): string {
   return page(`Confirm sign-in · ${options.brand}`, body);
 }
 
+export interface PasswordChangePageOptions {
+  brand: string;
+  next: string;
+  requireCurrentPassword: boolean;
+  error?: string;
+}
+
+export function passwordChangePage(options: PasswordChangePageOptions): string {
+  const currentField = options.requireCurrentPassword
+    ? `<label for="current-password">当前密码</label>
+    <input id="current-password" name="current_password" type="password" autocomplete="current-password" required maxlength="128" placeholder="请输入当前密码" />`
+    : "";
+  const subtitle = options.requireCurrentPassword
+    ? "输入当前密码并设置新密码，修改后其他设备会退出登录。"
+    : "当前账号未绑定邮箱；请直接设置新密码，修改后其他设备会退出登录。";
+  const body = `
+  ${brandHeader(options.brand)}
+  <a class="back-link" href="/account">← 返回账户中心</a>
+  <h1>${options.requireCurrentPassword ? "修改密码" : "设置新密码"}</h1>
+  <p class="subtitle">${subtitle}</p>
+  ${options.error ? `<p class="alert">${escapeHtml(options.error)}</p>` : ""}
+  <form method="post" action="/account/password">
+    <input type="hidden" name="next" value="${escapeHtml(options.next)}" />
+    ${currentField}
+    <label for="new-password">新密码（至少 8 位）</label>
+    <input id="new-password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="请输入新密码" />
+    <label for="new-password-confirm">确认新密码</label>
+    <input id="new-password-confirm" name="confirm_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="请再次输入新密码" />
+    <button type="submit">保存新密码</button>
+  </form>
+  <p class="footer"><a href="/account">返回账户中心</a></p>`;
+  return page(`${options.requireCurrentPassword ? "修改密码" : "设置新密码"} · ${options.brand}`, body);
+}
+
+export interface BindEmailPageOptions {
+  brand: string;
+  next: string;
+  email?: string;
+  error?: string;
+  turnstile?: TurnstileWidgetOptions;
+}
+
+export function bindEmailPage(options: BindEmailPageOptions): string {
+  const body = `
+  ${brandHeader(options.brand)}
+  <a class="back-link" href="/account">← 返回账户中心</a>
+  <h1>设置找回邮箱</h1>
+  <p class="subtitle">绑定邮箱后，可以通过邮箱验证码找回密码或使用邮箱验证码登录。</p>
+  ${options.error ? `<p class="alert">${escapeHtml(options.error)}</p>` : ""}
+  <form method="post" action="/account/email/request">
+    <input type="hidden" name="next" value="${escapeHtml(options.next)}" />
+    <label for="bind-email">邮箱</label>
+    <input id="bind-email" type="email" name="email" autocomplete="email" required placeholder="you@example.com" value="${escapeHtml(options.email ?? "")}" />
+    ${turnstileBlock(options.turnstile)}
+    <button type="submit">发送验证码</button>
+  </form>
+  <p class="footer"><a href="/account">返回账户中心</a></p>
+  ${turnstileScript(options.turnstile)}`;
+  return page(`设置找回邮箱 · ${options.brand}`, body);
+}
+
+export interface BindEmailVerifyPageOptions {
+  brand: string;
+  email: string;
+  next: string;
+  notice?: "sent" | "cooldown";
+  error?: string;
+  turnstile?: TurnstileWidgetOptions;
+}
+
+export function bindEmailVerifyPage(options: BindEmailVerifyPageOptions): string {
+  const notice =
+    options.notice === "sent"
+      ? `<p class="notice">我们已向 <strong>${escapeHtml(options.email)}</strong> 发送 6 位验证码，10 分钟内有效。</p>`
+      : options.notice === "cooldown"
+        ? `<p class="notice">验证码刚刚已发送，请至少等待 60 秒后再重新获取。</p>`
+        : "";
+  const params = new URLSearchParams();
+  params.set("email", options.email);
+  params.set("next", options.next);
+  const body = `
+  ${brandHeader(options.brand)}
+  <a class="back-link" href="/account/email">← 返回</a>
+  <h1>验证邮箱</h1>
+  <p class="subtitle">请输入发送到 ${escapeHtml(options.email)} 的验证码。</p>
+  ${notice}
+  ${options.error ? `<p class="alert">${escapeHtml(options.error)}</p>` : ""}
+  <form method="post" action="/account/email/verify">
+    <input type="hidden" name="email" value="${escapeHtml(options.email)}" />
+    <input type="hidden" name="next" value="${escapeHtml(options.next)}" />
+    <input id="bind-email-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required placeholder="6 位验证码" style="letter-spacing: 0.28em; text-align: center; font-size: 18px;" />
+    ${turnstileBlock(options.turnstile)}
+    <button type="submit">验证并绑定</button>
+  </form>
+  <p class="footer">没收到邮件？<a href="/account/email?${params.toString()}">重新发送验证码</a></p>
+  ${turnstileScript(options.turnstile)}`;
+  return page(`验证邮箱 · ${options.brand}`, body);
+}
+
 export interface AccountIdentity {
   id: string;
   provider: string;
@@ -636,12 +735,18 @@ export function accountPage(options: AccountPageOptions): string {
         .join("")}</div>`
     : `<p class="provider-note">当前没有可绑定的第三方登录方式。</p>`;
   const hasPassword = Boolean(options.user.username && options.user.password_hash);
+  const emailNotice = options.user.email
+    ? ""
+    : `<p class="notice">当前账号未绑定邮箱。<a href="/account/email?next=%2Faccount">设置找回邮箱</a>，之后可通过邮箱验证码找回密码或登录。</p>`;
+  const passwordActions = options.user.email
+    ? `<a href="/account/password?next=%2Faccount">修改密码</a> · <a href="/forgot-password?next=%2Faccount">通过邮箱验证码找回密码</a>`
+    : `<a href="/account/password?next=%2Faccount">修改密码</a>`;
   const passwordBlock = hasPassword
     ? `<div class="profile-box">
     <div class="profile-main">
       <p class="profile-name">账号密码登录</p>
       <p class="profile-meta">用户名：@${escapeHtml(options.user.username ?? "")} · 已设置密码</p>
-      <p class="profile-meta" style="margin-top:6px;"><a href="/forgot-password?next=%2Faccount">通过邮箱验证码修改密码</a></p>
+      <p class="profile-meta" style="margin-top:6px;">${passwordActions}</p>
     </div>
   </div>`
     : `<p class="notice">你还没有设置用户名和密码。<a href="/account/setup?next=%2Faccount">立即设置</a>，之后可以使用邮箱或用户名 + 密码登录。</p>`;
@@ -651,6 +756,7 @@ export function accountPage(options: AccountPageOptions): string {
   <p class="subtitle">已登录为 <strong>${escapeHtml(options.user.email ?? options.user.username ?? options.user.name ?? options.user.id)}</strong></p>
   ${options.error ? `<p class="alert">${escapeHtml(options.error)}</p>` : ""}
   ${options.notice ? `<p class="notice">${escapeHtml(options.notice)}</p>` : ""}
+  ${emailNotice}
   ${passwordBlock}
   <h2 class="section-title" aria-label="Sign-in methods">登录方式</h2>
   <ul class="methods">${emailRow}${socialRows || (emailRow ? "" : `<li><span class="muted">尚未绑定登录方式。</span></li>`)}</ul>
