@@ -321,3 +321,9 @@ Cron Trigger（`0 3 * * *`，UTC）和 Workers Logs（`observability`）已经�
 - SAML、LDAP、RADIUS
 - 拖拽式流程编排引擎
 - 细粒度 RBAC / ABAC（这属于各个应用自己的职责）
+
+## 在线演示与上线服务
+
+- 在线演示：<https://sso.203091888.xyz/>
+- 提供 Edge OIDC 上线部署、BBS / Django 等应用 OIDC 接入与定制服务。
+- 联系方式：<xwshow@gmail.com>
