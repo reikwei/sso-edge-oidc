@@ -1,0 +1,27 @@
+{
+  "name": "edge-oidc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal OIDC / OAuth 2.1 identity provider on Cloudflare Workers + D1",
+  "scripts": {
+    "dev": "wrangler dev --ip 127.0.0.1 --port 8787",
+    "deploy": "wrangler deploy",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "node scripts/e2e.mjs",
+    "keys:generate": "node scripts/generate-keys.mjs",
+    "app:create": "node scripts/create-app.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply sso-edge-oidc-db --local --force",
+    "db:migrate:remote": "wrangler d1 migrations apply sso-edge-oidc-db --remote --force"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
+  },
+  "dependencies": {
+    "hono": "^5.0.3"
+  }
+}

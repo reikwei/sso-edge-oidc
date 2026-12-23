@@ -1,0 +1,56 @@
+// 部署配置模板（提交到 git；D1 / KV 的 ID 都是占位值）。
+//
+// 真正的本地配置文件是 `wrangler.jsonc`，它已被 `.gitignore` 忽略，
+// 用来保存你 Cloudflare 账号的真实 D1 database_id / KV id。
+// 克隆仓库后，请先用本模板生成本地配置，再替换占位 ID：
+//
+//   Copy-Item wrangler.prod.jsonc wrangler.jsonc    # PowerShell
+//   cp wrangler.prod.jsonc wrangler.jsonc          # Git Bash / macOS / Linux
+//
+//   npx wrangler d1 create sso-edge-oidc-db
+//   npx wrangler kv namespace create sso-edge-oidc-kv
+//
+// 以后新增绑定 / Cron / 静态资源等配置时，请同步更新本模板；
+// 但绝不要把账号相关 ID（真实 ID 请填在本地 wrangler.jsonc）或任何密钥写进模板。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sso-edge-oidc",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-01",
+  "preview_urls": false,
+  "workers_dev": false,
+  // 占位 ID：请先在本地（已被 git 忽略的）`wrangler.jsonc` 中替换成下面命令
+  // 返回的真实 ID：
+  //   npx wrangler d1 create sso-edge-oidc-db
+  //   npx wrangler kv namespace create sso-edge-oidc-kv
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sso-edge-oidc-db",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // KV 为后续功能预留（社交登录 state、租户配置缓存等），当前代码暂未读写 KV。
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  // 静态资源由 Workers Assets 层托管（当前是供 /admin 使用的 vendored Tabler CSS；
+  // 不引用公共 CDN，无构建步骤）。没有匹配到静态文件的路径会继续交给 Worker 路由处理。
+  "assets": {
+    "directory": "./public"
+  },
+  // 每天 03:00 UTC 自动清理：过期的授权码 / 会话 / OTP / 限流窗口 / refresh token /
+  // social_states / 审计日志。本地测试方式：用 `wrangler dev --test-scheduled` 启动，
+  // 然后访问 GET /__scheduled?cron=0+3+*+*+*。
+  "triggers": {
+    "crons": ["0 3 * * *"]
+  },
+  // Workers Logs（src/core/log.ts 输出的结构化 JSON 单行日志）。
+  "observability": {
+    "enabled": true
+  }
+}

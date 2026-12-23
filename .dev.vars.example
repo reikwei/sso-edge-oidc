@@ -1,0 +1,51 @@
+# 复制本文件为 `.dev.vars`（已被 git 忽略），再填入实际值。
+#
+# ISSUER_URL 是本 IdP 对外访问的 origin（协议 + 域名 + 端口）。
+# 它会写入 OIDC discovery 文档、每个令牌的 `iss` claim 以及令牌端点。
+ISSUER_URL=http://127.0.0.1:8787
+SITE_NAME=Edge OIDC
+
+# 邮件发送方式："log"（把邮件内容打印到 Worker 日志，仅本地开发/e2e）、"resend" 或 "brevo"。
+MAIL_PROVIDER=log
+MAIL_FROM=no-reply@example.com
+MAIL_API_KEY=
+
+# /admin 管理台管理员邮箱白名单，多个用英文逗号分隔。留空 = 禁用管理台。
+# 示例：ADMIN_EMAILS=admin@example.com
+ADMIN_EMAILS=
+
+# 审计日志保留天数（每日清理 Cron 使用，默认 30 天）。
+AUDIT_RETENTION_DAYS=30
+
+# 社交登录（可选；留空则登录页不显示对应入口）。
+# Google OAuth/OIDC 客户端；回调地址：<ISSUER_URL>/auth/google/callback
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# Telegram 机器人 token（格式 "<bot_id>:<secret>"）；用于重定向登录与 Mini App initData。
+# 需要在 Telegram 登记的回调地址：<ISSUER_URL>/auth/telegram/callback
+TELEGRAM_BOT_TOKEN=
+# GitHub OAuth App；回调地址：<ISSUER_URL>/auth/github/callback
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+
+# Webhook 签名密钥：用于 X-Edge-OIDC-Signature 的 HMAC-SHA256 密钥
+# 签名格式：t=<unix>,v1=hex(hmac(secret, "<t>.<body>"))；启用 Webhook 投递时必须配置。
+WEBHOOK_SIGNING_SECRET=
+
+# Cloudflare Turnstile 人机验证（可选，默认关闭）。
+# 设置 TURNSTILE_ENABLED=true 并同时配置 Site Key / Secret Key 后，
+# 登录与注册（邮箱 OTP）表单会启用验证。遇到 Turnstile 故障时，
+# 把 TURNSTILE_ENABLED 改成 false 即可秒关。本地开发建议保持 false。
+TURNSTILE_ENABLED=false
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
+
+# RS256 签名私钥（JWK）。生成方式：
+#   node scripts/generate-keys.mjs >> .dev.vars
+# 生产环境通过 Cloudflare Secret 注入：npx wrangler secret put JWT_PRIVATE_JWK
+JWT_PRIVATE_JWK=
+
+# 可选：密钥轮换过渡期使用的旧签名公钥 JWK（只放公钥），
+# 支持 base64url 编码的 JSON 数组或原始 JSON 数组。
+# 当前 active 密钥负责签名，这里的旧公钥仅用于验签。详见 README「密钥轮换」。
+JWT_LEGACY_PUBLIC_JWKS=
