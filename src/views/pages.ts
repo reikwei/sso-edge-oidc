@@ -711,18 +711,29 @@ function formatLinkedAt(ts: number): string {
 /** Self-service account page: linked sign-in methods, bind and unbind. */
 export function accountPage(options: AccountPageOptions): string {
   const emailRow = options.user.email
-    ? `<li><span><strong>邮箱验证码</strong> <span class="muted">${escapeHtml(options.user.email)}</span></span><span class="badge">主邮箱</span></li>`
+    ? `<li class="method-item">
+    <span class="method-icon" aria-hidden="true">@</span>
+    <div class="method-main">
+      <p class="method-name">邮箱验证码 <span class="badge">主邮箱</span></p>
+      <p class="method-meta">${escapeHtml(options.user.email)}</p>
+    </div>
+  </li>`
     : "";
   const socialRows = options.identities
     .map((identity) => {
       const label = PROVIDER_LABELS[identity.provider] ?? identity.provider;
       const id = encodeURIComponent(identity.id);
-      return `<li>
-    <span><strong>${escapeHtml(label)}</strong> <span class="muted">${escapeHtml(identity.providerUserId)}</span>
-    <span class="muted">· 绑定于 ${escapeHtml(formatLinkedAt(identity.createdAt))}</span></span>
-    <form method="post" action="/account/identities/${id}/unlink">
-      <button class="link danger-link" type="submit">解绑</button>
-    </form>
+      return `<li class="method-item">
+    <span class="method-icon" aria-hidden="true">${providerIcon(label)}</span>
+    <div class="method-main">
+      <p class="method-name">${escapeHtml(label)}</p>
+      <p class="method-meta">已绑定 · ${escapeHtml(formatLinkedAt(identity.createdAt))}</p>
+    </div>
+    <div class="method-action">
+      <form method="post" action="/account/identities/${id}/unlink">
+        <button class="link danger-link" type="submit">解绑</button>
+      </form>
+    </div>
   </li>`;
     })
     .join("");
@@ -738,9 +749,7 @@ export function accountPage(options: AccountPageOptions): string {
   const emailNotice = options.user.email
     ? ""
     : `<p class="notice">当前账号未绑定邮箱。<a href="/account/email?next=%2Faccount">设置找回邮箱</a>，之后可通过邮箱验证码找回密码或登录。</p>`;
-  const passwordActions = options.user.email
-    ? `<a href="/account/password?next=%2Faccount">修改密码</a> · <a href="/forgot-password?next=%2Faccount">通过邮箱验证码找回密码</a>`
-    : `<a href="/account/password?next=%2Faccount">修改密码</a>`;
+  const passwordActions = `<a href="/account/password?next=%2Faccount">修改密码</a>`;
   const passwordBlock = hasPassword
     ? `<div class="profile-box">
     <div class="profile-main">

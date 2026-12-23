@@ -209,8 +209,28 @@ code { background: var(--surface); padding: 1px 5px; border-radius: 4px; font-si
 ul.scopes { margin: 0 0 18px; padding-left: 18px; font-size: 13px; line-height: 1.65; }
 h2.section-title { margin: 20px 0 8px; font-size: 14px; font-weight: 600; }
 ul.methods { margin: 0 0 14px; padding: 0; list-style: none; font-size: 13px; }
-ul.methods li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #f4f4f5; }
-ul.methods li form { margin: 0; }
+.method-item { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid #f4f4f5; }
+.method-item:last-child { border-bottom: 0; }
+.method-icon {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #f4f4f5;
+  color: #52525b;
+  font-size: 14px;
+  font-weight: 600;
+}
+.method-icon svg { width: 16px; height: 16px; display: block; }
+.method-main { flex: 1 1 auto; min-width: 0; }
+.method-name { margin: 0; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.method-meta { margin: 2px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.method-action { flex: 0 0 auto; white-space: nowrap; }
+.method-action form { margin: 0; }
+.method-action button.link { white-space: nowrap; }
 button.link.danger-link { color: #b91c1c; }
 button.link.danger-link:hover { color: #991b1b; }
 .provider-note { font-size: 12.5px; color: var(--muted); }
