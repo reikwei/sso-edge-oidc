@@ -28,18 +28,18 @@ const app = new Hono<AppEnv>();
 const NO_STORE = NO_STORE_HEADERS;
 
 const NOTICES: Record<string, string> = {
-  linked: "Sign-in method linked.",
-  already_linked: "That sign-in method is already linked to this account.",
-  unlinked: "Sign-in method unlinked.",
+  linked: "登录方式已绑定。",
+  already_linked: "该登录方式已绑定到当前账号。",
+  unlinked: "登录方式已解绑。",
 };
 
 const ERRORS: Record<string, string> = {
-  bound_to_other_user: "That account is already linked to another user.",
-  email_in_use: "That email address belongs to another account.",
-  last_method: "You cannot remove your last sign-in method.",
-  not_found: "That linked sign-in method no longer exists.",
-  session_mismatch: "Your session changed before the sign-in method could be linked. Please try again.",
-  invalid: "The request could not be completed.",
+  bound_to_other_user: "该第三方账号已绑定到其他用户。",
+  email_in_use: "该邮箱已被其他账号使用。",
+  last_method: "不能移除最后一个可用的登录方式。",
+  not_found: "要解绑的登录方式不存在。",
+  session_mismatch: "登录会话已变化，请重新登录后再试。",
+  invalid: "请求无效，无法完成操作。",
 };
 
 const SETUP_NOTICES: Record<string, string> = {

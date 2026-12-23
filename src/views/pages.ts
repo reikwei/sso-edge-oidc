@@ -612,7 +612,7 @@ function formatLinkedAt(ts: number): string {
 /** Self-service account page: linked sign-in methods, bind and unbind. */
 export function accountPage(options: AccountPageOptions): string {
   const emailRow = options.user.email
-    ? `<li><span><strong>Email code</strong> <span class="muted">${escapeHtml(options.user.email)}</span></span><span class="badge">primary</span></li>`
+    ? `<li><span><strong>邮箱验证码</strong> <span class="muted">${escapeHtml(options.user.email)}</span></span><span class="badge">主邮箱</span></li>`
     : "";
   const socialRows = options.identities
     .map((identity) => {
@@ -620,9 +620,9 @@ export function accountPage(options: AccountPageOptions): string {
       const id = encodeURIComponent(identity.id);
       return `<li>
     <span><strong>${escapeHtml(label)}</strong> <span class="muted">${escapeHtml(identity.providerUserId)}</span>
-    <span class="muted">· linked ${escapeHtml(formatLinkedAt(identity.createdAt))}</span></span>
+    <span class="muted">· 绑定于 ${escapeHtml(formatLinkedAt(identity.createdAt))}</span></span>
     <form method="post" action="/account/identities/${id}/unlink">
-      <button class="link danger-link" type="submit">Unlink</button>
+      <button class="link danger-link" type="submit">解绑</button>
     </form>
   </li>`;
     })
@@ -631,28 +631,36 @@ export function accountPage(options: AccountPageOptions): string {
     ? `<div class="providers">${options.linkable
         .map(
           (provider) =>
-            `<a class="provider" href="${escapeHtml(provider.href)}">Link ${escapeHtml(provider.label)}</a>`,
+            `<a class="provider" href="${escapeHtml(provider.href)}"><span class="provider-icon" aria-hidden="true">${providerIcon(provider.label)}</span><span>绑定 ${escapeHtml(provider.label)}</span></a>`,
         )
         .join("")}</div>`
-    : `<p class="provider-note">No additional sign-in providers are available to link.</p>`;
+    : `<p class="provider-note">当前没有可绑定的第三方登录方式。</p>`;
   const hasPassword = Boolean(options.user.username && options.user.password_hash);
   const passwordBlock = hasPassword
-    ? `<p class="muted">密码登录：<strong>${escapeHtml(options.user.username ?? "")}</strong>（已设置） · <a href="/forgot-password?next=%2Faccount">通过邮箱验证码修改密码</a></p>`
+    ? `<div class="profile-box">
+    <div class="profile-main">
+      <p class="profile-name">账号密码登录</p>
+      <p class="profile-meta">用户名：@${escapeHtml(options.user.username ?? "")} · 已设置密码</p>
+      <p class="profile-meta" style="margin-top:6px;"><a href="/forgot-password?next=%2Faccount">通过邮箱验证码修改密码</a></p>
+    </div>
+  </div>`
     : `<p class="notice">你还没有设置用户名和密码。<a href="/account/setup?next=%2Faccount">立即设置</a>，之后可以使用邮箱或用户名 + 密码登录。</p>`;
   const body = `
   ${brandHeader(options.brand)}
-  <h1>Account</h1>
-  <p class="subtitle">Signed in as <strong>${escapeHtml(options.user.email ?? options.user.name ?? options.user.id)}</strong></p>
+  <h1>账户中心</h1>
+  <p class="subtitle">已登录为 <strong>${escapeHtml(options.user.email ?? options.user.username ?? options.user.name ?? options.user.id)}</strong></p>
   ${options.error ? `<p class="alert">${escapeHtml(options.error)}</p>` : ""}
   ${options.notice ? `<p class="notice">${escapeHtml(options.notice)}</p>` : ""}
   ${passwordBlock}
-  <h2 class="section-title">Sign-in methods</h2>
-  <ul class="methods">${emailRow}${socialRows || (emailRow ? "" : `<li><span class="muted">No sign-in methods linked.</span></li>`)}</ul>
-  <h2 class="section-title">Link another sign-in method</h2>
+  <h2 class="section-title" aria-label="Sign-in methods">登录方式</h2>
+  <ul class="methods">${emailRow}${socialRows || (emailRow ? "" : `<li><span class="muted">尚未绑定登录方式。</span></li>`)}</ul>
+  <h2 class="section-title">绑定其他登录方式</h2>
   ${linkBlock}
-  <form method="post" action="/logout">
-    <p class="footer muted"><button class="link" type="submit">Sign out</button></p>
-  </form>
-  <p class="footer muted"><a href="/">Back to home</a></p>`;
-  return page(`Account · ${options.brand}`, body);
+  <div class="button-row">
+    <a class="button-link" href="/">返回首页</a>
+    <form method="post" action="/logout" style="margin:0;">
+      <button class="secondary" type="submit">退出登录</button>
+    </form>
+  </div>`;
+  return page(`账户中心 · ${options.brand}`, body);
 }
