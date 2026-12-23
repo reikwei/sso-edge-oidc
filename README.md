@@ -12,7 +12,6 @@ edge-oidc 是一款面向**零运维（Zero-Ops）**的**边缘原生（Edge-Nat
 > - **授权与平台化（M2）：** RFC 8707 `resource`（`aud` 隔离）、`client_credentials` M2M、作用域 PAT 管理 API、防 SSRF 签名 Webhook 与重试。
 > - **审计加固：** Refresh 复检客户端策略、Mini App 登录 CSRF 防护、OTP 原子消费与统一报错、授权码重放吊销家族、Logout CSRF 防护、API 限流。
 > - **M3 已交付：** 品牌化邮件模板、扩展审计与后台指标 / 筛选、Google One Tap、`/account` 社交账号自助绑定 / 解绑。
-> - **路线图：** 基于 `resolveTenant()` 的多租户隔离与 KV 缓存（按需推进）。
 
 ## 已实现功能
 
@@ -314,8 +313,7 @@ Cron Trigger（`0 3 * * *`，UTC）和 Workers Logs（`observability`）已经�
   `webhook_deliveries`（7 天后由 Cron 清理）；URL 只允许 https 公网 DNS 名（拒绝 IPv4/IPv6 字面量与本地/私网名，
   本地 `http://` issuer 才放行回环地址），投递前复验 URL 且不跟随重定向。
 - **OTP 放 D1 而不是 KV。** KV 最终一致，刚写入的验证码在别的 PoP 可能读不到；D1 强一致，而登录写入量极小。
-  Mini App 的一次性 state 也存在 D1 表 `social_states`，由 Cron 清理。KV 仍保持绑定但当前代码不使用，
-  预留给后续阶段（如租户配置缓存）。
+  Mini App 的一次性 state 也存在 D1 表 `social_states`，由 Cron 清理。KV 仍保持绑定但当前代码不使用。
 - **不引入 bcrypt / argon2。** 密码哈希使用 Web Crypto 的 PBKDF2-SHA256（随机盐，格式 `pbkdf2-sha256$iterations$salt$hash`）；如果 Workers 免费版 CPU 预算不足，建议升级付费计划，不要用弱哈希替代。
 
 ## 暂不支持
@@ -323,9 +321,3 @@ Cron Trigger（`0 3 * * *`，UTC）和 Workers Logs（`observability`）已经�
 - SAML、LDAP、RADIUS
 - 拖拽式流程编排引擎
 - 细粒度 RBAC / ABAC（这属于各个应用自己的职责）
-
-## 下一步
-
-1. M3（按需）：Google One Tap、社交账号自助绑定 / 解绑
-2. M3：邮件模板、更多审计与指标
-3. M3：基于 `resolveTenant()` 的多租户 SaaS 化（`tenant_id` + KV 租户缓存）

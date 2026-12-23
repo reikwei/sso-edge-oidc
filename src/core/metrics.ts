@@ -15,6 +15,9 @@ export interface MetricsSummary {
   logins24h: number;
   loginFailures24h: number;
   auditEvents24h: number;
+  usersWithPassword: number;
+  socialIdentitiesTotal: number;
+  passwordLogins24h: number;
   webhooksTotal: number;
   webhookDeliveriesFailed24h: number;
 }
@@ -59,6 +62,19 @@ export async function collectMetrics(db: D1Database): Promise<MetricsSummary> {
       db.prepare("SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'login_failed' AND ts >= ?").bind(dayAgo),
     ],
     ["auditEvents24h", db.prepare("SELECT COUNT(*) AS c FROM audit_logs WHERE ts >= ?").bind(dayAgo)],
+    [
+      "usersWithPassword",
+      db.prepare("SELECT COUNT(*) AS c FROM users WHERE username IS NOT NULL AND password_hash IS NOT NULL"),
+    ],
+    ["socialIdentitiesTotal", db.prepare("SELECT COUNT(*) AS c FROM identities WHERE provider != 'email'")],
+    [
+      "passwordLogins24h",
+      db
+        .prepare(
+          "SELECT COUNT(*) AS c FROM audit_logs WHERE action = 'login_success' AND ts >= ? AND meta_json LIKE '%\"provider\":\"password\"%'",
+        )
+        .bind(dayAgo),
+    ],
     ["webhooksTotal", db.prepare("SELECT COUNT(*) AS c FROM webhooks")],
     [
       "webhookDeliveriesFailed24h",

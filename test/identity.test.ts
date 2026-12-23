@@ -63,6 +63,17 @@ describe("hasUsableLoginMethodAfterUnlink", () => {
     ).toBe(false);
   });
 
+  it("allows unlinking when username + password login remains", () => {
+    expect(
+      hasUsableLoginMethodAfterUnlink(
+        { email: null, username: "alice_01", password_hash: "pbkdf2-sha256$..." },
+        [{ id: "i1", provider: "telegram" }],
+        "i1",
+        ["telegram"],
+      ),
+    ).toBe(true);
+  });
+
   it("allows removing one of multiple identities from the same configured provider", () => {
     expect(
       hasUsableLoginMethodAfterUnlink(

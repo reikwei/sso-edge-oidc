@@ -238,7 +238,9 @@ export function adminOverviewPage(options: AdminOverviewOptions): string {
     ${metricCard("应用", String(m.appsTotal), `${m.appsTrusted} 个第一方 · ${m.appsMachine} 个机器客户端`)}
     ${metricCard("活跃会话", String(m.sessionsActive), `${m.refreshFamiliesActive} 个活跃 refresh 家族`)}
     ${metricCard("Refresh 令牌", String(m.refreshTokensActive), "已签发且未撤销")}
-    ${metricCard("24 小时登录", String(m.logins24h), `${m.loginFailures24h} 次 OTP 失败`)}
+    ${metricCard("24 小时登录", String(m.logins24h), `${m.loginFailures24h} 次登录失败`)}
+    ${metricCard("已设置密码用户", `${m.usersWithPassword} / ${m.usersTotal}`, `${m.socialIdentitiesTotal} 个社交身份绑定`)}
+    ${metricCard("24 小时密码登录", String(m.passwordLogins24h), "邮箱/用户名 + 密码")}
     ${metricCard("24 小时审计事件", String(m.auditEvents24h), `${m.consentsTotal} 条授权 · ${m.identitiesTotal} 个身份绑定`)}
     ${metricCard("待验证 OTP", String(m.otpsPending), "未过期的验证码")}
     ${metricCard("24 小时 Webhook 失败", String(m.webhookDeliveriesFailed24h), `${m.webhooksTotal} 个已配置 Webhook`)}
@@ -389,7 +391,34 @@ export function adminAuditPage(options: AdminAuditOptions): string {
       <form method="get" action="/admin/audit" class="row g-2 align-items-end">
         <div class="col-md-4">
           <label class="form-label" for="audit-filter-action">操作</label>
-          <input class="form-control" id="audit-filter-action" type="text" name="action" value="${escapeHtml(options.filterAction ?? "")}" placeholder="login_success" />
+          <input class="form-control" id="audit-filter-action" type="text" name="action" list="audit-actions" value="${escapeHtml(options.filterAction ?? "")}" placeholder="login_success" />
+          <datalist id="audit-actions">
+            <option value="login_success"></option>
+            <option value="login_failed"></option>
+            <option value="login_code_requested"></option>
+            <option value="password_reset"></option>
+            <option value="credentials_set"></option>
+            <option value="logout"></option>
+            <option value="authorization_code_replay"></option>
+            <option value="refresh_token_reuse"></option>
+            <option value="token_revoked"></option>
+            <option value="identity_linked"></option>
+            <option value="identity_unlinked"></option>
+            <option value="identity_link_failed"></option>
+            <option value="identity_unlink_blocked"></option>
+            <option value="consent_granted"></option>
+            <option value="consent_denied"></option>
+            <option value="app_created"></option>
+            <option value="app_updated"></option>
+            <option value="app_deleted"></option>
+            <option value="app_secret_reset"></option>
+            <option value="user_signed_out_everywhere"></option>
+            <option value="session_revoked"></option>
+            <option value="webhook_created"></option>
+            <option value="webhook_updated"></option>
+            <option value="webhook_deleted"></option>
+            <option value="token_created"></option>
+          </datalist>
         </div>
         <div class="col-md-4">
           <label class="form-label" for="audit-filter-actor">操作者用户 ID</label>

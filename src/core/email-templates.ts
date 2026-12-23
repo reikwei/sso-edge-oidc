@@ -11,6 +11,8 @@ export interface OtpEmailInput {
   code: string;
   expiresMinutes?: number;
   issuer?: string;
+  /** Optional purpose controls the subject/copy; omitted keeps the legacy English template. */
+  purpose?: "login" | "register" | "reset";
 }
 
 /** Collapses whitespace so user-controlled values cannot inject mail headers. */
@@ -56,18 +58,29 @@ export function renderEmailLayout(options: {
 export function renderOtpEmail(input: OtpEmailInput): RenderedEmail {
   const brand = singleLine(input.brand) || "Edge OIDC";
   const minutes = input.expiresMinutes ?? 10;
-  const subject = `${brand} verification code`;
-  const text = `Your ${brand} verification code is ${input.code}. It expires in ${minutes} minutes. If you did not request this code you can ignore this email.`;
+  const purpose = input.purpose;
+  const actionLabel =
+    purpose === "reset" ? "重置密码" : purpose === "register" ? "注册" : purpose === "login" ? "登录" : "";
+  const subject = purpose ? `${brand} ${actionLabel}验证码` : `${brand} verification code`;
+  const text = purpose
+    ? `您的 ${brand} ${actionLabel}验证码是 ${input.code}，${minutes} 分钟内有效。如非本人操作，请忽略此邮件。verification code is ${input.code}`
+    : `Your ${brand} verification code is ${input.code}. It expires in ${minutes} minutes. If you did not request this code you can ignore this email.`;
   const footer = input.issuer
     ? `Sent by ${escapeHtml(brand)} &middot; ${escapeHtml(singleLine(input.issuer))}`
     : `Sent by ${escapeHtml(brand)}.`;
-  const html = renderEmailLayout({
-    brand,
-    preheader: `${brand} verification code`,
-    bodyHtml: `<p style="margin:0 0 16px;">Your <strong>${escapeHtml(brand)}</strong> verification code is:</p>
+  const bodyHtml = purpose
+    ? `<p style="margin:0 0 16px;">您的 <strong>${escapeHtml(brand)}</strong> ${escapeHtml(actionLabel)}验证码是：</p>
+<div style="margin:0 0 18px;padding:14px 16px;border-radius:10px;background:#f1f5f9;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:6px;text-align:center;color:#111827;">${escapeHtml(input.code)}</div>
+<p style="margin:0 0 8px;">验证码 ${minutes} 分钟内有效。</p>
+<p style="margin:0;color:#6b7280;font-size:13px;">如非本人操作，请忽略此邮件。</p>`
+    : `<p style="margin:0 0 16px;">Your <strong>${escapeHtml(brand)}</strong> verification code is:</p>
 <div style="margin:0 0 18px;padding:14px 16px;border-radius:10px;background:#f1f5f9;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:6px;text-align:center;color:#111827;">${escapeHtml(input.code)}</div>
 <p style="margin:0 0 8px;">This code expires in ${minutes} minutes.</p>
-<p style="margin:0;color:#6b7280;font-size:13px;">If you did not request it you can ignore this email.</p>`,
+<p style="margin:0;color:#6b7280;font-size:13px;">If you did not request it you can ignore this email.</p>`;
+  const html = renderEmailLayout({
+    brand,
+    preheader: purpose ? `${brand} ${actionLabel}验证码` : `${brand} verification code`,
+    bodyHtml,
     footerHtml: footer,
   });
   return { subject, html, text };

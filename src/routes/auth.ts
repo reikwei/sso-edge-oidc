@@ -241,6 +241,7 @@ async function issueOtpCode(
   tenant: TenantContext,
   email: string,
   purpose: OtpPurpose,
+  emailPurpose: "login" | "register" | "reset" = purpose === "reset" ? "reset" : "login",
 ): Promise<"ok" | "cooldown" | "mail_failed"> {
   const now = nowSeconds();
   const existing = await tenant.db
@@ -276,6 +277,7 @@ async function issueOtpCode(
     code,
     expiresMinutes: OTP_TTL_SECONDS / 60,
     issuer: tenant.issuer,
+    purpose: emailPurpose,
   });
   try {
     await sendMail(c.env, {
@@ -597,7 +599,7 @@ async function handleOtpRequest(c: Context<AppEnv>, mode: "login" | "register"):
     return tooManyRequests(c, brand, emailLimit.retryAfterSeconds);
   }
 
-  const outcome = await issueOtpCode(c, tenant, email, "login");
+  const outcome = await issueOtpCode(c, tenant, email, "login", mode === "register" ? "register" : "login");
   if (outcome === "cooldown") {
     return noStoreRedirect(c, verifyUrl(email, next, "cooldown", mode));
   }

@@ -19,6 +19,25 @@ describe("OTP email template", () => {
     expect(mail.html).not.toContain("My <Brand>");
   });
 
+  it("renders purpose-specific Chinese copy while keeping the e2e verification-code clause", () => {
+    const loginMail = renderOtpEmail({
+      brand: "SSO Edge OIDC",
+      code: "123456",
+      purpose: "login",
+    });
+    expect(loginMail.subject).toContain("登录验证码");
+    expect(loginMail.text).toContain("verification code is 123456");
+    expect(loginMail.html).toContain("123456");
+
+    const resetMail = renderOtpEmail({
+      brand: "SSO Edge OIDC",
+      code: "654321",
+      purpose: "reset",
+    });
+    expect(resetMail.subject).toContain("重置密码验证码");
+    expect(resetMail.text).toContain("verification code is 654321");
+  });
+
   it("strips CR/LF from the brand to prevent header injection", () => {
     const mail = renderOtpEmail({ brand: "Evil\r\nBcc: attacker@example.com", code: "654321" });
     expect(mail.subject).not.toMatch(/[\r\n]/);
